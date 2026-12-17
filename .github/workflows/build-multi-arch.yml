@@ -1,5 +1,5 @@
 name: Build Multi-Arch Workflow
-description: Workflow to build amd64 + arm64 images in parallel on their respective runners and then build a multi-architecture manifest once both images are built.
+description: Workflow to build amd64 and/or arm64 images in parallel on their respective runners and then build a multi-architecture manifest once the selected images are built.
 
 on:
     workflow_call:
@@ -58,6 +58,10 @@ on:
           description: 'Does this build require binaries to be downloaded'
           type: string  
           default: 'true'
+        architectures:
+          description: 'Comma-separated list of architectures to build (amd64, arm64)'
+          type: string
+          default: 'amd64,arm64'
         
       secrets:
           GH_TOKEN:
@@ -85,6 +89,22 @@ jobs:
     outputs:
       module_lowercase: ${{ steps.lowercase.outputs.module_lowercase }}
     steps:
+      - name: Validate architectures
+        env:
+          ARCHITECTURES: ${{ inputs.architectures }}
+        run: |
+          ARCHS=$(echo "$ARCHITECTURES" | tr ',' ' ')
+          if [ -z "$(echo "$ARCHS" | tr -d ' ')" ]; then
+            echo "::error::architectures input must contain at least one of: amd64, arm64"
+            exit 1
+          fi
+          for ARCH in $ARCHS; do
+            case "$ARCH" in
+              amd64|arm64) ;;
+              *) echo "::error::Unsupported architecture '$ARCH' (allowed: amd64, arm64)"; exit 1 ;;
+            esac
+          done
+          echo "Building architectures: $ARCHITECTURES"
       - name: Convert module name to lowercase
         id: lowercase
         run: |
@@ -95,6 +115,7 @@ jobs:
           
   build-arm64-image:
     needs: lowercase-module
+    if: contains(inputs.architectures, 'arm64')
     runs-on: arm64
     steps:
       - name: build-arm64-image
@@ -119,6 +140,7 @@ jobs:
           shortened_version: ${{ inputs.shortened_version }}
   build-amd64-image:
     needs: lowercase-module
+    if: contains(inputs.architectures, 'amd64')
     runs-on: x64
     steps:
       - name: build-amd64-image
@@ -143,6 +165,11 @@ jobs:
           shortened_version: ${{ inputs.shortened_version }}
   build-multi-arch:
     needs: [ lowercase-module, build-amd64-image, build-arm64-image ]
+    # A skipped arch job would otherwise skip this job; run unless a dependency failed/cancelled.
+    if: >-
+      always() && !failure() && !cancelled() &&
+      needs.lowercase-module.result == 'success' &&
+      (needs.build-amd64-image.result == 'success' || needs.build-arm64-image.result == 'success')
     runs-on: x64
     steps:
       - name: Debug
@@ -166,3 +193,4 @@ jobs:
           engineering_prefix: ${{ inputs.engineering_prefix }}
           releases_prefix: ${{ inputs.releases_prefix }}
           is_release: ${{ inputs.is_release }}
+          architectures: ${{ inputs.architectures }}
