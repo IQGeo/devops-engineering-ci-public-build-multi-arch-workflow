@@ -94,7 +94,7 @@ jobs:
           ARCHITECTURES: ${{ inputs.architectures }}
         run: |
           ARCHS=$(echo "$ARCHITECTURES" | tr ',' ' ')
-          if [ -z "$(echo "$ARCHS" | tr -d ' ')" ]; then
+          if [ -z "$(echo "$ARCHS" | tr -d '[:space:]')" ]; then
             echo "::error::architectures input must contain at least one of: amd64, arm64"
             exit 1
           fi
